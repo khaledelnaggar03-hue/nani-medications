@@ -761,8 +761,13 @@
     return null;
   }
 
+  // own-property check only: "constructor"/"__proto__" must not pass as a category
+  function has(obj, key) {
+    return typeof key === "string" && Object.prototype.hasOwnProperty.call(obj, key);
+  }
+
   function cat(id) {
-    return CATS[id] || CATS.other;
+    return has(CATS, id) ? CATS[id] : CATS.other;
   }
 
   /* ---------- persistence ---------- */
@@ -773,21 +778,27 @@
     });
   }
 
+  // Anything reaching here may come from a shared link, so treat every field as hostile.
   function normalise(list) {
     if (!Array.isArray(list)) return null;
     var out = [];
-    for (var i = 0; i < list.length; i++) {
+    for (var i = 0; i < list.length && out.length < 200; i++) {
       var m = list[i];
       if (!m || typeof m.name !== "string" || !Array.isArray(m.times)) continue;
-      var times = m.times.filter(function (t) { return !!timeById(t); });
+
+      var times = [];
+      for (var j = 0; j < m.times.length; j++) {
+        if (timeById(m.times[j]) && times.indexOf(m.times[j]) === -1) times.push(m.times[j]);
+      }
+
       out.push({
-        id: typeof m.id === "string" ? m.id : uid(),
-        name: m.name,
+        id: uid(),                                   // ids are internal wiring; never adopt one from a link
+        name: m.name.slice(0, 120),
         times: times,
-        category: CATS[m.category] ? m.category : "other",
-        note: typeof m.note === "string" ? m.note : "",
+        category: has(CATS, m.category) ? m.category : "other",
+        note: typeof m.note === "string" ? m.note.slice(0, 300) : "",
         type: m.type === "course" || m.endDate ? "course" : "ongoing",
-        endDate: typeof m.endDate === "string" && m.endDate ? m.endDate : null
+        endDate: typeof m.endDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.endDate) ? m.endDate : null
       });
     }
     return out.length ? out : null;
@@ -802,6 +813,7 @@
 
   function decode(str) {
     try {
+      if (typeof str !== "string" || str.length > 200000) return null;
       var b64 = str.replace(/-/g, "+").replace(/_/g, "/");
       while (b64.length % 4) b64 += "=";
       var bin = atob(b64);
@@ -869,10 +881,10 @@
         (noteBits.length ? '<div class="med-note">' + noteBits.join(" · ") + "</div>" : "") +
       "</div>" +
       '<div class="med-actions">' +
-        '<button type="button" class="icon-btn" data-edit="' + med.id + '" aria-label="Edit ' + esc(med.name) + '">' +
+        '<button type="button" class="icon-btn" data-edit="' + esc(med.id) + '" aria-label="Edit ' + esc(med.name) + '">' +
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>' +
         "</button>" +
-        '<button type="button" class="icon-btn del" data-del="' + med.id + '" aria-label="Delete ' + esc(med.name) + '">' +
+        '<button type="button" class="icon-btn del" data-del="' + esc(med.id) + '" aria-label="Delete ' + esc(med.name) + '">' +
           '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>' +
         "</button>" +
       "</div></div></li>";
